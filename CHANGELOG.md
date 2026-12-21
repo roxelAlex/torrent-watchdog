@@ -2,6 +2,10 @@
 
 Русская версия — [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 0.8.10
+
+- FlareSolverr now retries RuTracker gateway errors and download timeouts through the normal retry loop. A missing download triggers a new login only when the browser shows a login form.
+
 ## 0.8.9
 
 - Checks failed with `Failed to resolve 'flaresolverr'` again, this time three nights in a row. The containers had been updated by dockpeek, which recreates them on its own rather than through compose and drops the `flaresolverr` alias from `docker-compose.yml` in the process. Watchtower and similar updaters do the same, so compose alone is not enough.

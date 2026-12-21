@@ -1,4 +1,5 @@
 import logging
+import re
 import shutil
 import tempfile
 import time
@@ -30,15 +31,22 @@ class NotATorrent(Exception):
     """
 
 
-def _wait_for_download(directory: Path, timeout: int = 30) -> Path:
+def _check_gateway(driver) -> None:
+    title = driver.title
+    if re.search(r"\|\s*5\d{2}:", title):
+        raise RuntimeError(f"трекер недоступен: {title}")
+
+
+def _wait_for_download(directory: Path, driver, timeout: int = 30) -> Path:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         files = [path for path in directory.iterdir() if not path.name.endswith(".crdownload")]
         if files:
             return files[0]
         time.sleep(0.25)
-    # Браузер не скачал файл, а отрисовал страницу: скачивать было нечего.
-    raise NotATorrent("браузер не сохранил .torrent — трекер отдал страницу вместо файла")
+    if driver.find_elements(By.NAME, "login_password") and not _is_logged_in(driver):
+        raise NotATorrent("трекер запросил вход вместо скачивания .torrent")
+    raise TimeoutError(f"браузер не сохранил .torrent за {timeout} с (заголовок: {driver.title!r})")
 
 
 @app.post("/download")
@@ -70,14 +78,16 @@ def download():
             raise RuntimeError(source_result.message or "challenge was not solved")
 
         session, _ = flaresolverr_service.SESSIONS_STORAGE.get(session_id)
+        _check_gateway(session.driver)
         session.driver.execute_cdp_cmd(
             "Page.setDownloadBehavior",
             {"behavior": "allow", "downloadPath": str(directory)},
         )
         session.driver.get(download_url)
-        content = _wait_for_download(directory).read_bytes()
+        _check_gateway(session.driver)
+        content = _wait_for_download(directory, session.driver).read_bytes()
         if not content.startswith(b"d"):
-            raise NotATorrent("вместо .torrent браузер сохранил неожиданный ответ")
+            raise RuntimeError("вместо .torrent браузер сохранил неожиданный ответ")
         response.content_type = "application/x-bittorrent"
         return content
     except NotATorrent as exc:
